@@ -19,14 +19,48 @@
 
 #include "WifiManager.h"
 
+#if defined(ARDUINO_ARCH_ESP32)
+#include <cerrno>
+#include <lwip/sockets.h>
+#endif
+
 //Establishing Local server at port 80 whenever required
 #if defined(ESP8266)
 ESP8266WebServer server(80);
 #elif defined(ARDUINO_ARCH_ESP32)
 WebServer server(80);
 #endif
-// WiFiClient
+#if defined(ARDUINO_ARCH_ESP32)
+MqttWiFiClient espClient;
+
+size_t MqttWiFiClient::write(const uint8_t *buffer, size_t size) {
+  const int socketFd = fd();
+  if (socketFd < 0 || size == 0) return 0;
+
+  // Bound the entire MQTT write, including any partial sends, on the Arduino loop task.
+  constexpr unsigned long writeTimeoutMs = 250;
+  const unsigned long started = millis();
+  size_t written = 0;
+  while (millis() - started < writeTimeoutMs) {
+    const ssize_t n = send(socketFd, buffer + written, size - written, MSG_DONTWAIT);
+    if (n > 0) {
+      written += static_cast<size_t>(n);
+      if (written == size) return written;
+    } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+      delay(5);
+    } else {
+      stop();
+      return written;
+    }
+  }
+  ++timeoutCount;
+  // A partial MQTT packet cannot share its connection with the next packet.
+  stop();
+  return written;
+}
+#else
 WiFiClient espClient;
+#endif
 // WebServer content
 String content;
 // WebServer status code
@@ -41,6 +75,17 @@ char clientSSID[33];
 char clientPass[65];
 unsigned long previousMillisEsp32Reconnect = 0;
 unsigned long intervalEsp32Reconnect = 15000;
+
+#if defined(ARDUINO_ARCH_ESP32)
+static bool otaStartPending = false;
+
+static void startOtaWhenConnected() {
+  if (otaStartPending && (WifiManager::isConnected() || (ethConnected && ETH.localIP()[0] != 0))) {
+    ArduinoOTA.begin();
+    otaStartPending = false;
+  }
+}
+#endif
 
 /********************************** SETUP WIFI *****************************************/
 void WifiManager::setupWiFi(void (*manageDisconnections)(), void (*manageHardwareButton)()) {
@@ -66,6 +111,9 @@ void WifiManager::setupWiFi(void (*manageDisconnections)(), void (*manageHardwar
   WiFi.persistent(true);   // Solve possible wifi init errors (re-add at 6.2.1.16 #4044, #4083)
   WiFi.disconnect(true);    // Delete SDK wifi config
   delay(DELAY_200);
+#if defined(ARDUINO_ARCH_ESP32)
+  WiFi.setHostname(deviceName.c_str());
+#endif
   WiFi.mode(WIFI_STA);      // Disable AP mode
 #if defined(ESP8266)
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
@@ -97,7 +145,7 @@ void WifiManager::setupWiFi(void (*manageDisconnections)(), void (*manageHardwar
     dhcpInUse = true;
   }
 #if defined(ESP8266)
-  WiFi.hostname(Helpers::string2char(deviceName));
+  WiFi.hostname(deviceName.c_str());
   // Set wifi power in dbm range 0/0.25, set to 0 to reduce PIR false positive due to wifi power, 0 low, 20.5 max.
   WiFi.setOutputPower(WIFI_POWER);
   if (microcontrollerIP.equals("DHCP")) {
@@ -108,7 +156,6 @@ void WifiManager::setupWiFi(void (*manageDisconnections)(), void (*manageHardwar
       WiFi.reconnect();
   });
 #elif defined(ARDUINO_ARCH_ESP32)
-  WiFi.setHostname(helper.string2char(deviceName));
 #if !CONFIG_IDF_TARGET_ESP32S2
   btStop();
 #endif
@@ -222,6 +269,9 @@ void WifiManager::reconnectToWiFi(void (*manageDisconnections)(), void (*manageH
   if (WiFi.status() == WL_CONNECTED || ethConnected) {
     wifiReconnectAttemp = 0;
   }
+#if defined(ARDUINO_ARCH_ESP32)
+  startOtaWhenConnected();
+#endif
 }
 
 /********************************** SETUP OTA *****************************************/
@@ -229,9 +279,9 @@ void WifiManager::setupOTAUpload() {
   //OTA SETUP
   ArduinoOTA.setPort(OTA_PORT);
   // Hostname defaults to esp8266-[ChipID]
-  ArduinoOTA.setHostname(Helpers::string2char(deviceName));
+  ArduinoOTA.setHostname(deviceName.c_str());
   // No authentication by default
-  ArduinoOTA.setPassword((const char *) Helpers::string2char(OTApass));
+  ArduinoOTA.setPassword(OTApass.c_str());
   ArduinoOTA.onStart([]() {
       Serial.println(F("Starting"));
   });
@@ -253,7 +303,12 @@ void WifiManager::setupOTAUpload() {
       else if (error == OTA_RECEIVE_ERROR) Serial.println(F("Receive Failed"));
       else if (error == OTA_END_ERROR) Serial.println(F("End Failed"));
   });
+#if defined(ARDUINO_ARCH_ESP32)
+  otaStartPending = true;
+  startOtaWhenConnected();
+#else
   ArduinoOTA.begin();
+#endif
 }
 
 /*

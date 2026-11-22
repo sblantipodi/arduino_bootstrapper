@@ -118,7 +118,7 @@ void BootstrapManager::bootstrapSetup(void (*manageDisconnections)(), void (*man
   } else if (ethd > 0) {
 #if defined(ARDUINO_ARCH_ESP32)
     isConfigFileOk = true;
-    ETH.setHostname(Helpers::string2char(deviceName));
+    ETH.setHostname(deviceName.c_str());
     WiFi.onEvent(eth_event);
     EthManager::connectToEthernet(ethd, mosi, miso, sclk, cs);
     wifiManager.setupWiFi(manageDisconnections, manageHardwareButton);

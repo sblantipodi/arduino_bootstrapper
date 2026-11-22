@@ -50,8 +50,20 @@ extern ESP8266WebServer server;
 #elif defined(ARDUINO_ARCH_ESP32)
 extern WebServer server;
 #endif
-// WiFi Client
+#if defined(ARDUINO_ARCH_ESP32)
+class MqttWiFiClient : public WiFiClient {
+public:
+    using WiFiClient::write;
+    size_t write(const uint8_t *buffer, size_t size) override;
+    uint32_t writeTimeouts() const { return timeoutCount; }
+
+private:
+    uint32_t timeoutCount = 0;
+};
+extern MqttWiFiClient espClient;
+#else
 extern WiFiClient espClient;
+#endif
 // WebServer content
 extern String content;
 // WebServer status code
