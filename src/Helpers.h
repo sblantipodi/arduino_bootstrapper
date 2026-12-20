@@ -97,12 +97,13 @@ extern byte apState;
 [[maybe_unused]] const int DELAY_4000 = 4000;
 [[maybe_unused]] const int DELAY_5000 = 5000;
 
-[[maybe_unused]] const String ON_CMD = "ON";
-[[maybe_unused]] const String OFF_CMD = "OFF";
-[[maybe_unused]] const String on_CMD = "on";
-[[maybe_unused]] const String off_CMD = "off";
-[[maybe_unused]] const String VALUE = "value";
-[[maybe_unused]] const String EMPTY_STR = "";
+// Share one set of Arduino String objects across all translation units.
+extern const String ON_CMD;
+extern const String OFF_CMD;
+extern const String on_CMD;
+extern const String off_CMD;
+extern const String VALUE;
+extern const String EMPTY_STR;
 #if defined(ESP8266)
 #define FILE_READ       "r"
 #define FILE_WRITE      "w"

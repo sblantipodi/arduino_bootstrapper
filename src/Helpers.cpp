@@ -20,6 +20,13 @@
 #include "Helpers.h"
 #include "QueueManager.h"
 
+const String ON_CMD = "ON";
+const String OFF_CMD = "OFF";
+const String on_CMD = "on";
+const String off_CMD = "off";
+const String VALUE = "value";
+const String EMPTY_STR = "";
+
 unsigned long currentMillisMainLoop = 0;
 
 bool isConfigFileOk = false;
